@@ -58,6 +58,9 @@ th:first-child,td:first-child{text-align:left}
 .bar i{display:block;height:100%;width:0;border-radius:5px;background:linear-gradient(90deg,#bfe3f2,#3b4fd8);transition:width .8s cubic-bezier(.3,1.3,.5,1)}
 .amt p{margin:0;font-size:14px;color:var(--mut)}
 .dep{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:18px;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.seg button{font:inherit;font-weight:600;min-height:44px;padding:0 14px;border:0;margin:0;border-radius:0;background:var(--bg);color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--ja);color:#fff}
 .dep input{font:inherit;font-size:18px;min-height:44px;padding:4px 12px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
 .err{background:#e8452c;color:#fff;padding:14px;border-radius:12px}
 button{font:inherit;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;margin-top:16px}
@@ -106,7 +109,9 @@ button:focus-visible{outline:3px solid var(--mw);outline-offset:2px}
       <p class="big" id="ans">…</p>
       <p class="why" id="why">Weerdata ophalen…</p>
       <div class="amt" id="amt" hidden><div class="amt-top"><b id="amtMin"></b><span id="amtLbl"></span></div><div class="bar"><i id="amtBar"></i></div><p id="amtTip"></p></div>
-      <label class="dep" for="vertrek">Ik vertrek om <input type="time" id="vertrek" value="08:00" step="900"></label>
+      <div class="dep"><label for="vertrek">Ik vertrek</label>
+        <span class="seg" role="group" aria-label="Dag"><button type="button" id="dToday">vandaag</button><button type="button" id="dTom">morgen</button></span>
+        <label for="vertrek">om</label> <input type="time" id="vertrek" value="08:00"></div>
     </div>
     <div class="pic"><svg class="ruit" id="ruit" viewBox="0 0 320 200" role="img" aria-label="Voorruit"></svg></div>
   </div>
@@ -294,7 +299,13 @@ function render(){
     const today=iso(now);
     const hhmm=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0');
     // vertrektijd vandaag nog niet geweest? dan vandaag, anders morgen
-    const target = hhmm<dep() ? today : dates[dates.indexOf(today)+1];
+    const tomorrowD = dates[dates.indexOf(today)+1];
+    // zelf gekozen vandaag/morgen geldt tot middernacht; anders automatisch: tijd nog niet geweest = vandaag
+    let choice=null; try{const c=JSON.parse(localStorage.getItem('dag')||'null'); if(c&&c.on===today) choice=c.day;}catch(e){}
+    if(DAYPICK&&DAYPICK.on===today) choice=DAYPICK.day;
+    const target = choice==='today' ? today : choice==='tomorrow' ? tomorrowD : (hhmm<dep() ? today : tomorrowD);
+    $('dToday').setAttribute('aria-pressed',String(target===today)); $('dTom').setAttribute('aria-pressed',String(target!==today));
+    TODAY=today;
     const m=morning(hours,target);
     const dt=new Date(target+'T12:00');
     $('when').textContent='vertrek '+(target===today?'vandaag':'morgen')+' om '+dep()+', '+DAGEN[dt.getDay()]+' '+dt.getDate()+'/'+(dt.getMonth()+1);
@@ -336,6 +347,10 @@ function render(){
 }
 $('again').addEventListener('click',load);
 // vertrektijd aanpassen: direct opnieuw rekenen met de al opgehaalde data
+let DAYPICK=null, TODAY='';
+const pickDay=d=>{DAYPICK={day:d,on:TODAY};try{localStorage.setItem('dag',JSON.stringify(DAYPICK))}catch(e){}render();};
+$('dToday').addEventListener('click',()=>pickDay('today'));
+$('dTom').addEventListener('click',()=>pickDay('tomorrow'));
 const onDep=()=>{try{localStorage.setItem('vertrek',dep())}catch(e){}render();};
 $('vertrek').addEventListener('input',onDep);
 $('vertrek').addEventListener('change',onDep);
