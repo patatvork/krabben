@@ -122,7 +122,7 @@ button:focus-visible{outline:3px solid var(--mw);outline-offset:2px}
 
   <button id="again" type="button">Opnieuw checken</button>
 
-  <p class="note">*Ruit = geschatte temperatuur van je autoruit. Bij heldere, windstille nachten straalt een ruit warmte uit en wordt hij tot ~3,5 °C kouder dan de lucht. Ijs vormt als die ruit onder nul komt én er vocht op kan neerslaan (ruit ≤ dauwpunt), of bij neerslag rond het vriespunt. Weerdata: Open-Meteo (KNMI/DWD-modellen). Het blijft een schatting: onder een carport of tegen een huis vriest het minder snel aan.</p>
+  <p class="note">Hij kijkt naar de 12 uur vóór je vertrek. *Ruit = geschatte temperatuur van je autoruit. Bij heldere, windstille nachten straalt een ruit warmte uit en wordt hij tot ~3,5 °C kouder dan de lucht. Ijs vormt als die ruit onder nul komt én er vocht op kan neerslaan (ruit ≤ dauwpunt), of bij neerslag rond het vriespunt. Weerdata: Open-Meteo (KNMI/DWD-modellen). Het blijft een schatting: onder een carport of tegen een huis vriest het minder snel aan.</p>
 </div>
 
 <script>
@@ -187,8 +187,9 @@ const dep=()=>$('vertrek').value||'08:00';
 try{const s=localStorage.getItem('vertrek');if(s)$('vertrek').value=s}catch(e){}
 function morning(hours, dateStr){
   // van 22:00 de avond ervoor tot je vertrektijd: ijs dat om 3 uur vormt ligt er bij vertrek nog
-  const prev=new Date(dateStr+'T12:00'); prev.setDate(prev.getDate()-1);
-  const from=iso(prev)+'T22:00', to=dateStr+'T'+dep();
+  // kijk 12 uur terug vanaf je vertrek: 08:00 -> vanaf 20:00 de avond ervoor, 23:50 -> vanaf 11:50 vandaag
+  const end=new Date(dateStr+'T'+dep()), st=new Date(end.getTime()-12*3600e3);
+  const from=iso(st)+'T'+String(st.getHours()).padStart(2,'0')+':00', to=dateStr+'T'+dep();
   const hs=hours.filter(h=>h.time>=from && h.time<=to).map(hourRisk);
   if(!hs.length) return null;
   let worst=hs.reduce((a,b)=>rank[b.r]>rank[a.r]||(rank[b.r]===rank[a.r]&&b.ts<a.ts)?b:a);
