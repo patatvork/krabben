@@ -323,18 +323,26 @@ function render(){
     // tijden benoemen vanaf NU gezien, niet vanaf de vertrekdag
     const tmr=new Date(now); tmr.setDate(tmr.getDate()+1); const tomorrow=iso(tmr);
     const yst=new Date(now); yst.setDate(yst.getDate()-1); const yesterday=iso(yst);
-    const dag=h=> h.date===today ? (h.hour>=18?'vanavond':h.hour<6?'vannacht':'vandaag')
-                : h.date===tomorrow ? (h.hour<6?'vannacht':'morgen')
-                : h.date===yesterday ? (h.hour>=18?'gisteravond':'gisteren') : DAGEN[new Date(h.date+'T12:00').getDay()];
+    // vanaf NU benoemd: 02:00 vandaag is om 13:00 'afgelopen nacht', 02:00 morgen is 'komende nacht'
+    const deel=(h,pre)=> h.hour<6?pre[0]:h.hour<12?pre[1]:h.hour<18?pre[2]:pre[3];
+    const dag=h=> h.date===today
+                  ? (h.hour<now.getHours() ? deel(h,['afgelopen nacht','vanochtend','vanmiddag','vanavond'])
+                                           : deel(h,['vannacht','vanochtend','vanmiddag','vanavond']))
+                : h.date===tomorrow ? deel(h,['komende nacht','morgenochtend','morgenmiddag','morgenavond'])
+                : h.date===yesterday ? deel(h,['eergisternacht','gisterochtend','gistermiddag','gisteravond'])
+                : DAGEN[new Date(h.date+'T12:00').getDay()];
     const hr=h=>dag(h)+' '+String(h.hour).padStart(2,'0')+':00';
     const d=m.atDep;
+    // conclusie eerst, met de dag erbij
+    const when=(target===today?'Vandaag':'Morgen')+' om '+dep();
+    const past=h=>h.date<today||(h.date===today&&h.hour<now.getHours());
     $('why').textContent = m.melted
-      ? `Er vriest ijs aan (vanaf ${hr(m.first)}), maar om ${dep()} is het weggesmolten. Ruit dan ca. ${fmt(d.ts)} °C.`
+      ? `${when} is je ruit ijsvrij. ${past(m.first)?`Er is ijs aangevroren (${hr(m.first)})`:`Er vriest wel ijs aan (${hr(m.first)})`}, maar dat is dan al weggesmolten. Ruit ca. ${fmt(d.ts)} °C.`
       : m.res==='nee'
-      ? `Om ${dep()} is je ruit ca. ${fmt(d.ts)} °C en is er geen ijs gevormd. Lekker doorrijden.`
+      ? `${when} is je ruit ca. ${fmt(d.ts)} °C. Geen ijs, lekker doorrijden.`
       : m.last.time===d.time
-      ? `Om ${dep()}: ${d.reason}${m.first.time!==d.time?` (ijs vanaf ${hr(m.first)})`:''}. Ruit ca. ${fmt(d.ts)} °C, lucht ${fmt(d.t)} °C.`
-      : `Om ${dep()} ligt er nog ijs: het vriest aan vanaf ${hr(m.first)} en het is nog niet ontdooid (ruit bij vertrek ca. ${fmt(d.ts)} °C).`;
+      ? `${when}: ${d.reason}${m.first.time!==d.time?` (ijs vanaf ${hr(m.first)})`:''}. Ruit ca. ${fmt(d.ts)} °C, lucht ${fmt(d.t)} °C.`
+      : `${when} ligt er nog ijs. ${past(m.first)?`Het is aangevroren sinds ${hr(m.first)}`:`Het vriest aan vanaf ${hr(m.first)}`} en is dan nog niet ontdooid. Ruit ca. ${fmt(d.ts)} °C.`;
     if($('ruit').dataset.s!==m.res){ ruit(m.res); $('ruit').dataset.s=m.res; }
     // hoeveel ijs / hoe lang krabben
     const A=$('amt');
