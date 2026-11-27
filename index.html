@@ -20,8 +20,8 @@
    PICTURE: voorruit met ijsbloemen (ja), half (misschien) of schoon (nee)
    COLOUR and TYPE: nachtblauw, ijswit, één oranje accent; Red Hat
    LAYOUT: antwoord groot bovenaan, daarna per-uur tabel en volgende ochtenden */
-:root{color-scheme:light dark;--bg:light-dark(#eaf2f8,#0b1433);--card:light-dark(#fff,#131f47);--ink:light-dark(#0b1433,#eef4fb);--mut:light-dark(#4a5878,#9fb0d4);--ice:#bfe3f2;--ja:#3b4fd8;--mw:#e8a23c;--nee:#2f9e6e;--line:light-dark(#d3deea,#24336a)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light dark;--bg:#eaf2f8;--card:#fff;--ink:#0b1433;--mut:#4a5878;--ice:#bfe3f2;--ja:#3b4fd8;--mw:#e8a23c;--nee:#2f9e6e;--line:#d3deea;--snow:#9fc4e0}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1433;--card:#131f47;--ink:#eef4fb;--mut:#9fb0d4;--line:#24336a;--snow:#fff}}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
 h1,h2,.big{font-family:"Red Hat Display",system-ui,sans-serif}
@@ -68,7 +68,7 @@ button:focus-visible{outline:3px solid var(--mw);outline-offset:2px}
 @media(max-width:600px){.hero{grid-template-columns:1fr}.hero .pic{order:-1}table{font-size:13px}th,td{padding:8px 6px}}
 .col{transform-box:fill-box;transform-origin:top;transform:scaleY(0)}
 #snow{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
-#snow i{position:absolute;top:-12px;border-radius:50%;background:light-dark(#9fc4e0,#fff);opacity:.8}
+#snow i{position:absolute;top:-12px;border-radius:50%;background:var(--snow);opacity:.8}
 .wrap{position:relative;z-index:1}
 #snow i{display:none}
 @media(prefers-reduced-motion:no-preference){
@@ -134,7 +134,7 @@ button:focus-visible{outline:3px solid var(--mw);outline-offset:2px}
 {
 // locatie: GPS, gezochte plaats of (fallback) Amersfoort; laatste keuze wordt onthouden
 let LOC={lat:52.156,lon:5.388,name:'Amersfoort',mode:'gps'}, OFF=3600;
-try{const l=JSON.parse(localStorage.getItem('loc')||'null'); if(l&&typeof l.lat==='number') LOC=l;}catch(e){}
+try{const l=JSON.parse(localStorage.getItem('loc')||'null'); if(l&&isFinite(l.lat)&&isFinite(l.lon)) LOC={lat:+l.lat,lon:+l.lon,name:String(l.name||'Locatie'),mode:l.mode==='zoek'?'zoek':'gps'};}catch(e){}
 const saveLoc=()=>{try{localStorage.setItem('loc',JSON.stringify(LOC))}catch(e){}};
 function showPlace(){ $('place').textContent=LOC.name+(LOC.mode==='gps'?' (📍)':''); }
 async function reverseName(lat,lon){
@@ -142,12 +142,14 @@ async function reverseName(lat,lon){
     const j=await r.json(); return j.city||j.locality||j.principalSubdivision||'Jouw locatie';}catch(e){return 'Jouw locatie';}
 }
 function useGps(){
-  if(!navigator.geolocation){ $('place').textContent='Geen GPS, zoek een plaats'; showPlace(); load(); return; }
+  if(!navigator.geolocation){ $('place').textContent=LOC.name+' (geen GPS, zoek een plaats)'; load(); return; }
   $('place').textContent='Locatie bepalen…';
   navigator.geolocation.getCurrentPosition(async p=>{
-    LOC={lat:+p.coords.latitude.toFixed(3),lon:+p.coords.longitude.toFixed(3),name:'Jouw locatie',mode:'gps'};
-    showPlace(); load();
-    LOC.name=await reverseName(LOC.lat,LOC.lon); saveLoc(); showPlace();
+    // afgerond op ~1 km: genoeg voor het weer, en je exacte plek gaat nergens heen
+    const me={lat:+p.coords.latitude.toFixed(2),lon:+p.coords.longitude.toFixed(2),name:'Jouw locatie',mode:'gps'};
+    LOC=me; showPlace(); load();
+    const nm=await reverseName(me.lat,me.lon);
+    if(LOC===me){ LOC.name=nm; saveLoc(); showPlace(); }
   },()=>{ $('place').textContent=LOC.name+' (geen toegang tot je locatie)'; load(); },
   {enableHighAccuracy:false,timeout:10000,maximumAge:30*60e3});
 }
@@ -161,7 +163,7 @@ async function search(q){
     for(const x of res){
       const b=document.createElement('button'); b.type='button';
       b.textContent=[x.name,x.admin1,x.country_code].filter(Boolean).join(', ');
-      b.addEventListener('click',()=>{LOC={lat:x.latitude,lon:x.longitude,name:x.name,mode:'zoek'};saveLoc();showPlace();box.innerHTML='';$('q').value='';load();});
+      b.addEventListener('click',()=>{LOC={lat:+(+x.latitude).toFixed(2),lon:+(+x.longitude).toFixed(2),name:String(x.name),mode:'zoek'};saveLoc();showPlace();box.innerHTML='';$('q').value='';load();});
       box.appendChild(b);
     }
   }catch(e){box.textContent='Zoeken lukt niet, check je verbinding.';}
@@ -177,9 +179,13 @@ function hourRisk(h){
   let wf = h.wind<=1.5?1 : h.wind>=6?0.25 : 1-0.75*(h.wind-1.5)/4.5;
   // nacht: ruit straalt warmte uit en wordt kouder dan de lucht; overdag warmt de zon het glas op
   const ts=h.day ? h.t+2.5*(1-cloud) : h.t-3.5*(1-cloud)*wf;
-  const frozenPrecip=[56,57,66,67,71,73,75,77,85,86].includes(h.code);
+  const freezingRain=[56,57,66,67].includes(h.code);
+  const snowing=[71,73,75,77,85,86].includes(h.code) && h.t<=1.5;
   let r='nee', reason='';
-  if(frozenPrecip || (h.precip>0 && h.t<=1)){r='ja';reason='neerslag rond/onder het vriespunt';}
+  if(freezingRain){r='ja';reason='ijzel';}
+  else if(snowing){r='ja';reason='sneeuw';}
+  else if(h.precip>0 && ts<=0){r='ja';reason='regen bevriest op je ruit';}
+  else if(h.precip>0 && ts<=1){r='misschien';reason='natte ruit rond het vriespunt';}
   else if(ts<=-0.5 && ts<=h.td+0.5){r='ja';reason='ruit vriest en er slaat vocht op neer';}
   else if(ts<=1 && ts<=h.td+1.5){r='misschien';reason='ruit zit net rond nul';}
   else if(ts<=0){r='misschien';reason='ruit onder nul, maar vrij droge lucht';}
@@ -191,7 +197,6 @@ const iso=dt=>`${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,'0')}-${
 const dep=()=>$('vertrek').value||'08:00';
 try{const s=localStorage.getItem('vertrek');if(s)$('vertrek').value=s}catch(e){}
 function morning(hours, dateStr){
-  // van 22:00 de avond ervoor tot je vertrektijd: ijs dat om 3 uur vormt ligt er bij vertrek nog
   // kijk 12 uur terug vanaf je vertrek: 08:00 -> vanaf 20:00 de avond ervoor, 23:50 -> vanaf 11:50 vandaag
   const end=new Date(dateStr+'T'+dep()), st=new Date(end.getTime()-12*3600e3);
   const from=iso(st)+'T'+String(st.getHours()).padStart(2,'0')+':00', to=dateStr+'T'+dep();
@@ -206,8 +211,8 @@ function morning(hours, dateStr){
     if(h.r!=='nee'){
       if(ice==='nee'){first=h;} if(rank[h.r]>rank[ice]) ice=h.r; last=h; run=0; everIce=true;
       if(h.ts<=0) rime+=Math.max(0,Math.min(4,h.td-h.ts+0.5));
-      if([71,73,75,77,85,86].includes(h.code)) snow+=h.precip||0.3;
-      else if(h.precip>0) glaze+=h.precip;
+      if(h.reason==='sneeuw') snow+=h.precip||0.3;
+      else if(h.precip>0 && h.r==='ja') glaze+=h.precip;
     }
     else if(ice!=='nee'){ run=h.ts>0.5?run+1:0; if(run>=2){ice='nee';rime=glaze=snow=0;} }
   }
@@ -282,13 +287,14 @@ async function load(){
   const url=`https://api.open-meteo.com/v1/forecast?latitude=${LOC.lat}&longitude=${LOC.lon}&hourly=temperature_2m,dew_point_2m,cloud_cover,wind_speed_10m,precipitation,weather_code,is_day&wind_speed_unit=ms&timezone=auto&past_days=1&forecast_days=5`;
   try{
     const r=await fetch(url); if(!r.ok) throw new Error('HTTP '+r.status);
-    const J=await r.json(); const d=J.hourly; OFF=J.utc_offset_seconds??3600;
-    HOURS=d.time.map((t,i)=>({time:t,date:t.slice(0,10),hour:+t.slice(11,13),t:d.temperature_2m[i],td:d.dew_point_2m[i],cloud:d.cloud_cover[i],wind:d.wind_speed_10m[i],precip:d.precipitation[i],code:d.weather_code[i],day:d.is_day?d.is_day[i]:(+t.slice(11,13)>=9&&+t.slice(11,13)<=16?1:0)})).filter(h=>h.t!=null);
+    const J=await r.json(); const d=J.hourly; OFF=isFinite(J.utc_offset_seconds)?+J.utc_offset_seconds:3600;
+    const N=v=>(v==null||!isFinite(v))?null:+v;
+    HOURS=d.time.map((t,i)=>({time:String(t),date:String(t).slice(0,10),hour:+String(t).slice(11,13),t:N(d.temperature_2m[i]),td:N(d.dew_point_2m[i])??N(d.temperature_2m[i]),cloud:N(d.cloud_cover[i])??50,wind:N(d.wind_speed_10m[i])??3,precip:N(d.precipitation[i])??0,code:N(d.weather_code[i])??0,day:d.is_day?d.is_day[i]:(+t.slice(11,13)>=9&&+t.slice(11,13)<=16?1:0)})).filter(h=>h.t!=null);
     LOADED=Date.now();
     render();
   }catch(e){
     $('ans').textContent='?'; $('ans').style.color=''; $('why').innerHTML='<span class="err">Kon geen weerdata ophalen. Check je verbinding en probeer opnieuw.</span>';
-    ruit('misschien');
+    ruit('misschien'); $('ruit').dataset.s='fout';
   }
 }
 function render(){
@@ -307,10 +313,12 @@ function render(){
     $('dToday').setAttribute('aria-pressed',String(target===today)); $('dTom').setAttribute('aria-pressed',String(target!==today));
     TODAY=today;
     const m=morning(hours,target);
+    if(!m){$('ans').textContent='?';$('why').textContent='Nog geen weerdata voor dat moment.';return;}
     const dt=new Date(target+'T12:00');
     $('when').textContent='vertrek '+(target===today?'vandaag':'morgen')+' om '+dep()+', '+DAGEN[dt.getDay()]+' '+dt.getDate()+'/'+(dt.getMonth()+1);
-    const a=$('ans'); a.textContent=LABEL[m.res]; a.style.color=COL[m.res];
-    a.style.animation='none'; void a.offsetWidth; a.style.animation='';
+    const a=$('ans'); const changed=a.dataset.key!==m.res+target+dep();
+    a.dataset.key=m.res+target+dep(); a.textContent=LABEL[m.res]; a.style.color=COL[m.res];
+    if(changed){ a.style.animation='none'; void a.offsetWidth; a.style.animation=''; }
     const w=m.worst;
     // tijden benoemen vanaf NU gezien, niet vanaf de vertrekdag
     const tmr=new Date(now); tmr.setDate(tmr.getDate()+1); const tomorrow=iso(tmr);
@@ -327,7 +335,7 @@ function render(){
       : m.last.time===d.time
       ? `Om ${dep()}: ${d.reason}${m.first.time!==d.time?` (ijs vanaf ${hr(m.first)})`:''}. Ruit ca. ${fmt(d.ts)} °C, lucht ${fmt(d.t)} °C.`
       : `Om ${dep()} ligt er nog ijs: het vriest aan vanaf ${hr(m.first)} en het is nog niet ontdooid (ruit bij vertrek ca. ${fmt(d.ts)} °C).`;
-    ruit(m.res);
+    if($('ruit').dataset.s!==m.res){ ruit(m.res); $('ruit').dataset.s=m.res; }
     // hoeveel ijs / hoe lang krabben
     const A=$('amt');
     if(m.res==='nee'){A.hidden=true;}else{
@@ -339,7 +347,7 @@ function render(){
       else {lvl=.18;min='±1 min';lbl='Dun laagje';tip='Snel klusje, of even de blower aan.';}
       if(m.res==='misschien'){min=min==='±1 min'?'0–1 min':min;lbl='Misschien: '+lbl.toLowerCase();}
       $('amtMin').textContent='⏱ '+min; $('amtLbl').textContent=lbl; $('amtTip').textContent=tip;
-      A.hidden=false; const bar=$('amtBar'); bar.style.width='0'; requestAnimationFrame(()=>requestAnimationFrame(()=>{bar.style.width=Math.round(lvl*100)+'%';}));
+      const was=A.hidden; A.hidden=false; const bar=$('amtBar'); if(was) bar.style.width='0'; requestAnimationFrame(()=>requestAnimationFrame(()=>{bar.style.width=Math.round(lvl*100)+'%';}));
     }
     $('rows').innerHTML=m.hours.map(h=>`<tr><td>${hr(h)}</td><td>${fmt(h.t)}°</td><td><b>${fmt(h.ts)}°</b></td><td>${fmt(h.td)}°</td><td>${Math.round(h.cloud)}%</td><td>${fmt(h.wind)} m/s</td><td><span class="dot" style="background:${COL[h.r]}"></span>${LABEL[h.r]}</td></tr>`).join('');
     const next=dates.slice(dates.indexOf(target)+1).map(ds=>morning(hours,ds)).filter(x=>x&&x.hours.length>=3).slice(0,3);
